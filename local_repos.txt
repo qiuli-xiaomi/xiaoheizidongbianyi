@@ -1,0 +1,6 @@
+# 这类仓库“根目录本身就是插件包”（仓库根目录直接有 Makefile），
+# 无法作为标准 feed 使用，会被直接克隆进 package/ 目录。
+# 每行一个 git 仓库地址，添加后推送到 GitHub 会自动重新编译。
+
+# 定时重启 (luci-app-timedreboot)
+https://github.com/kongfl888/luci-app-timedreboot.git

@@ -1,0 +1,12 @@
+# CR6608 基础编译配置（设备选择行请勿删除）
+# 如需改编译 CR6606 / CR6609，把下面 DEVICE 那行换成对应型号即可：
+#   CONFIG_TARGET_ramips_mt7621_DEVICE_xiaomi_mi-router-cr6606=y
+#   CONFIG_TARGET_ramips_mt7621_DEVICE_xiaomi_mi-router-cr6608=y
+#   CONFIG_TARGET_ramips_mt7621_DEVICE_xiaomi_mi-router-cr6609=y
+
+CONFIG_DEVEL=y
+CONFIG_CCACHE=y
+
+CONFIG_TARGET_ramips=y
+CONFIG_TARGET_ramips_mt7621=y
+CONFIG_TARGET_ramips_mt7621_DEVICE_xiaomi_mi-router-cr6608=y

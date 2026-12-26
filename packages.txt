@@ -1,0 +1,15 @@
+# 预装插件清单：每行一个包名，# 开头为注释
+# 依赖会在编译时自动解析，无需手动填写依赖包
+# 修改本文件并推送到 GitHub，会自动重新编译固件
+# 也可以在 GitHub Actions 页面点 Run workflow，临时输入额外插件
+
+# 基础 LuCI 网页面板与防火墙页面
+luci
+luci-app-firewall
+
+# Vantage 主题 + Vantage 仪表盘（只要主题不要仪表盘可删掉下面这行）
+luci-theme-vantage
+luci-app-vantage
+
+# 定时重启
+luci-app-timedreboot

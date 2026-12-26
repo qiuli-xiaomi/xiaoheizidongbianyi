@@ -1,0 +1,22 @@
+#!/bin/sh
+# 首次启动预设（执行一次后自动删除）
+# 主机名 xiaohei / 后台地址 192.168.3.1 / WiFi 名称 xiaohei 密码 123456aaa（2.4G 与 5G 同名）
+
+uci -q batch <<EOF
+set system.@system[0].hostname=xiaohei
+commit system
+set network.lan.ipaddr=192.168.3.1
+commit network
+EOF
+
+uci -q batch <<EOF
+set wireless.default_radio0.ssid=xiaohei
+set wireless.default_radio0.encryption=psk2
+set wireless.default_radio0.key=123456aaa
+set wireless.default_radio1.ssid=xiaohei
+set wireless.default_radio1.encryption=psk2
+set wireless.default_radio1.key=123456aaa
+commit wireless
+EOF
+
+exit 0

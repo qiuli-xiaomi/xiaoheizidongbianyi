@@ -1,0 +1,151 @@
+name: Build OpenWrt CR6608
+
+on:
+  # 推送以下文件变更时自动开始编译
+  push:
+    branches: [ main ]
+    paths:
+      - 'packages.txt'
+      - 'feeds.extra.conf'
+      - 'local_repos.txt'
+      - 'config/**'
+      - 'files/**'
+      - '.github/workflows/build-openwrt.yml'
+  # 也可以在 Actions 页面手动点击 Run workflow，临时输入额外插件
+  workflow_dispatch:
+    inputs:
+      extra_packages:
+        description: '额外插件包名（用空格或逗号分隔，依赖会自动编译，例如: luci-app-passwall luci-app-openclash，可留空）'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-openwrt-cr6608
+  cancel-in-progress: true
+
+env:
+  OPENWRT_TAG: v25.12.7
+
+jobs:
+  build:
+    name: Compile OpenWrt 25.12.7 for Xiaomi CR6608
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout build configuration
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost || true
+          df -h /
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential clang flex bison g++ gawk gcc-multilib g++-multilib \
+            gettext git libncurses-dev libssl-dev python3-setuptools rsync swig \
+            unzip zlib1g-dev file wget ccache
+
+      - name: Clone OpenWrt ${{ env.OPENWRT_TAG }}
+        run: git clone --depth 1 --branch "$OPENWRT_TAG" https://github.com/openwrt/openwrt.git openwrt
+
+      - name: Setup feeds (官方锁定源 + 第三方源)
+        run: |
+          cd openwrt
+          cp feeds.conf.default feeds.conf
+          if [ -f ../feeds.extra.conf ]; then
+            grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' ../feeds.extra.conf >> feeds.conf || true
+          fi
+          echo "===== feeds.conf ====="
+          cat feeds.conf
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Clone local package repositories
+        run: |
+          if [ -f local_repos.txt ]; then
+            grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' local_repos.txt | while read -r url; do
+              [ -z "$url" ] && continue
+              name="$(basename "$url" .git)"
+              echo "clone $url -> openwrt/package/$name"
+              git clone --depth 1 "$url" "openwrt/package/$name"
+            done || true
+          fi
+
+      - name: Copy overlay files (files/)
+        run: cp -a files openwrt/files
+
+      - name: Generate .config and resolve dependencies
+        env:
+          EXTRA_PACKAGES: ${{ inputs.extra_packages }}
+        run: |
+          set -e
+          cd openwrt
+          RAW="$(grep -v -e '^[[:space:]]*#' -e '^[[:space:]]*$' ../packages.txt || true)"
+          PKGS="$(echo "$RAW $EXTRA_PACKAGES" | tr ',' ' ' | tr -s '[:space:]' '\n' | grep -v '^$' | sort -u || true)"
+          echo "===== 插件清单 ====="
+          echo "$PKGS"
+          {
+            cat ../config/seed
+            if [ -n "$PKGS" ]; then
+              printf '%s\n' "$PKGS" | sed 's/^/CONFIG_PACKAGE_/; s/$/=y/'
+            fi
+          } > .config
+          make defconfig
+          echo "===== 校验插件是否可用 ====="
+          FAIL=0
+          for p in $PKGS; do
+            if ! grep -Fxq "CONFIG_PACKAGE_${p}=y" .config; then
+              echo "::error::找不到插件包: ${p} （包名拼写错误，或其软件源未添加——第三方源请加到 feeds.extra.conf，根目录即包的仓库请加到 local_repos.txt）"
+              FAIL=1
+            fi
+          done
+          if ! grep -Fxq "CONFIG_TARGET_ramips_mt7621_DEVICE_xiaomi_mi-router-cr6608=y" .config; then
+            echo "::error::设备配置 xiaomi_mi-router-cr6608 未能生效，请检查 config/seed"
+            FAIL=1
+          fi
+          exit $FAIL
+
+      - name: Cache ccache and source downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            openwrt/.ccache
+            openwrt/dl
+          key: owrt-${{ env.OPENWRT_TAG }}-${{ hashFiles('packages.txt', 'config/seed', 'feeds.extra.conf', 'local_repos.txt') }}-${{ github.sha }}
+          restore-keys: |
+            owrt-${{ env.OPENWRT_TAG }}-${{ hashFiles('packages.txt', 'config/seed', 'feeds.extra.conf', 'local_repos.txt') }}-
+            owrt-${{ env.OPENWRT_TAG }}-
+
+      - name: Compile
+        run: |
+          cd openwrt
+          make download -j"$(nproc)"
+          make -j"$(nproc)"
+
+      - name: Show firmware checksums
+        if: success()
+        run: |
+          {
+            echo "### 固件已生成 (OpenWrt ${{ env.OPENWRT_TAG }} / CR6608)"
+            echo '```'
+            cat openwrt/bin/targets/ramips/mt7621/sha256sums
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          cat openwrt/bin/targets/ramips/mt7621/sha256sums
+
+      - name: Upload firmware artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: openwrt-25.12.7-ramips-mt7621-xiaomi_mi-router-cr6608
+          path: |
+            openwrt/bin/targets/ramips/mt7621/
+            openwrt/.config
+          if-no-files-found: error
