@@ -1,0 +1,12 @@
+#!/bin/sh /etc/rc.common
+# 每次启动把 LuCI / ubus 显示的“型号”写成 xiaohei
+# （/tmp/sysinfo 每次开机重建，必须每次写入；首次开机由 /etc/uci-defaults/99-xiaohei 负责）
+START=99
+
+start() {
+	mkdir -p /tmp/sysinfo
+	echo "xiaohei" > /tmp/sysinfo/model
+	if [ -f /etc/board.json ]; then
+		sed -i 's/"model": *"[^"]*"/"model": "xiaohei"/' /etc/board.json
+	fi
+}

@@ -1,12 +1,17 @@
 #!/bin/sh
 # 首次启动预设（执行一次后自动删除）
-# 主机名 xiaohei / 后台地址 192.168.3.1 / WiFi 名称 xiaohei 密码 123456aaa（2.4G 与 5G 同名）
+# 主机名 xiaohei / 显示型号 xiaohei / 后台地址 192.168.3.1
+# WiFi 名称 xiaohei 密码 123456aaa（2.4G 与 5G 同名）
+# 主题 Vantage / 界面语言简体中文
 
 uci -q batch <<EOF
 set system.@system[0].hostname=xiaohei
 commit system
 set network.lan.ipaddr=192.168.3.1
 commit network
+set luci.main.mediaurlbase=/luci-static/vantage
+set luci.main.lang=zh-cn
+commit luci
 EOF
 
 uci -q batch <<EOF
@@ -18,5 +23,13 @@ set wireless.default_radio1.encryption=psk2
 set wireless.default_radio1.key=123456aaa
 commit wireless
 EOF
+
+# 路由器显示型号 -> xiaohei（首次启动立即写入；以后每次启动由 /etc/init.d/xiaohei-model 负责）
+mkdir -p /tmp/sysinfo
+echo "xiaohei" > /tmp/sysinfo/model
+[ -f /etc/board.json ] && sed -i 's/"model": *"[^"]*"/"model": "xiaohei"/' /etc/board.json
+
+# 启用每次启动写入显示型号的脚本
+[ -f /etc/init.d/xiaohei-model ] && /etc/init.d/xiaohei-model enable
 
 exit 0

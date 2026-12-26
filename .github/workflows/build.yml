@@ -10,12 +10,12 @@ on:
       - 'local_repos.txt'
       - 'config/**'
       - 'files/**'
-      - '.github/workflows/build-openwrt.yml'
+      - '.github/workflows/**'
   # 也可以在 Actions 页面手动点击 Run workflow，临时输入额外插件
   workflow_dispatch:
     inputs:
       extra_packages:
-        description: '额外插件包名（用空格或逗号分隔，依赖会自动编译，例如: luci-app-passwall luci-app-openclash，可留空）'
+        description: '额外插件包名（用空格或逗号分隔，依赖会自动编译，例如: luci-app-openclash，可留空）'
         required: false
         default: ''
 
@@ -81,7 +81,7 @@ jobs:
       - name: Copy overlay files (files/)
         run: cp -a files openwrt/files
 
-      - name: Generate .config and resolve dependencies
+      - name: Generate .config, auto-scan zh-CN translations, resolve dependencies
         env:
           EXTRA_PACKAGES: ${{ inputs.extra_packages }}
         run: |
@@ -91,19 +91,43 @@ jobs:
           PKGS="$(echo "$RAW $EXTRA_PACKAGES" | tr ',' ' ' | tr -s '[:space:]' '\n' | grep -v '^$' | sort -u || true)"
           echo "===== 插件清单 ====="
           echo "$PKGS"
+
+          # 自动扫描：为每个已选的 luci-app-* 安装可用的简体中文翻译包
+          I18N=""
+          for p in $PKGS; do
+            case "$p" in
+              luci-app-*) cand="luci-i18n-${p#luci-app-}-zh-cn" ;;
+              *) cand="" ;;
+            esac
+            if [ -n "$cand" ] && grep -q "PACKAGE_${cand}" tmp/.config-package.in 2>/dev/null; then
+              I18N="$I18N $cand"
+            fi
+          done
+          # LuCI 主界面的中文语言包
+          if grep -q "PACKAGE_luci-i18n-base-zh-cn" tmp/.config-package.in 2>/dev/null; then
+            I18N="$(echo "$I18N luci-i18n-base-zh-cn" | tr -s ' ')"
+          fi
+          I18N="$(echo "$I18N" | tr -s '[:space:]' '\n' | grep -v '^$' | sort -u || true)"
+          echo "===== 自动扫描到的中文翻译包 ====="
+          echo "$I18N"
+
           {
             cat ../config/seed
-            if [ -n "$PKGS" ]; then
-              printf '%s\n' "$PKGS" | sed 's/^/CONFIG_PACKAGE_/; s/$/=y/'
-            fi
+            echo "$PKGS $I18N" | tr -s '[:space:]' '\n' | grep -v '^$' | sort -u | sed 's/^/CONFIG_PACKAGE_/; s/$/=y/'
           } > .config
           make defconfig
+
           echo "===== 校验插件是否可用 ====="
           FAIL=0
           for p in $PKGS; do
             if ! grep -Fxq "CONFIG_PACKAGE_${p}=y" .config; then
               echo "::error::找不到插件包: ${p} （包名拼写错误，或其软件源未添加——第三方源请加到 feeds.extra.conf，根目录即包的仓库请加到 local_repos.txt）"
               FAIL=1
+            fi
+          done
+          for p in $I18N; do
+            if ! grep -Fxq "CONFIG_PACKAGE_${p}=y" .config; then
+              echo "::warning::翻译包未能编入（依赖未满足，可忽略）: ${p}"
             fi
           done
           if ! grep -Fxq "CONFIG_TARGET_ramips_mt7621_DEVICE_xiaomi_mi-router-cr6608=y" .config; then
